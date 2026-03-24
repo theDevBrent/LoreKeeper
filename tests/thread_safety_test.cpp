@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <regex>
 #include <set>
 #include <string>
 #include <system_error>
@@ -257,15 +258,29 @@ bool test_file_output_sink() {
                        std::istreambuf_iterator<char>());
 
   if (!check(contents.find("[INFO]") != std::string::npos &&
-                 contents.find("file-info") != std::string::npos,
-             "file sink should persist info messages")) {
+                  contents.find("file-info") != std::string::npos,
+              "file sink should persist info messages")) {
     fs::remove(log_path, remove_error);
     return false;
   }
 
   if (!check(contents.find("[WARN]") != std::string::npos &&
-                 contents.find("file-warn") != std::string::npos,
-             "file sink should persist warning messages")) {
+                  contents.find("file-warn") != std::string::npos,
+              "file sink should persist warning messages")) {
+    fs::remove(log_path, remove_error);
+    return false;
+  }
+
+  const std::regex timestamped_line_pattern(
+      R"(\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] \[(INFO|WARN)\])");
+  if (!check(std::regex_search(contents, timestamped_line_pattern),
+             "file sink output should include timestamps")) {
+    fs::remove(log_path, remove_error);
+    return false;
+  }
+
+  if (!check(contents.find("tests/thread_safety_test.cpp") == std::string::npos,
+             "file names should be hidden by default")) {
     fs::remove(log_path, remove_error);
     return false;
   }

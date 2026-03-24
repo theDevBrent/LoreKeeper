@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <thread>
+#include <time.h>
 #include <utility>
 
 // Fixed queue capacity for pending log entries.
@@ -75,6 +76,31 @@ inline const char *_level_name(uint32_t level) {
                                     : "INFO";
 }
 
+inline constexpr bool _log_show_file_name() {
+#ifdef LOG_FILE_NAME
+  return true;
+#else
+  return false;
+#endif
+}
+
+inline void _log_format_timestamp(char *buffer, size_t size) {
+  const auto now = std::chrono::system_clock::now();
+  const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+  const time_t current_time = std::chrono::system_clock::to_time_t(now);
+
+  tm local_time{};
+#if defined(_WIN32)
+  localtime_s(&local_time, &current_time);
+#else
+  localtime_r(&current_time, &local_time);
+#endif
+
+  snprintf(buffer, size, "%04d-%02d-%02d %02d:%02d:%02d.%03lld", local_time.tm_year + 1900, local_time.tm_mon + 1,
+           local_time.tm_mday, local_time.tm_hour, local_time.tm_min, local_time.tm_sec,
+           (long long)milliseconds.count());
+}
+
 inline const char *_log_intern_string(const char *str) {
   if (!str)
     return "NULL";
@@ -127,23 +153,39 @@ inline void log_clear_output_file() {
   _log_close_output_file_locked();
 }
 
+inline void _log_write_formatted_line(FILE *stream, const char *timestamp, const char *level, const char *file,
+                                      int line, const char *message) {
+  if (_log_show_file_name()) {
+    fprintf(stream, "[%s] [%s] %s:%d | %s\n", timestamp, level, file, line, message);
+    return;
+  }
+
+  fprintf(stream, "[%s] [%s] %s\n", timestamp, level, message);
+}
+
 inline void _log_write_line(const char *level, const char *file, int line, const char *message) {
+  char timestamp[32];
+  _log_format_timestamp(timestamp, sizeof(timestamp));
+
   std::lock_guard<std::mutex> lock(log_output_mutex);
 
-  fprintf(stdout, "[%s] %s:%d | %s\n", level, file, line, message);
+  _log_write_formatted_line(stdout, timestamp, level, file, line, message);
 
   if (log_output_file) {
-    fprintf(log_output_file, "[%s] %s:%d | %s\n", level, file, line, message);
+    _log_write_formatted_line(log_output_file, timestamp, level, file, line, message);
   }
 }
 
 inline void _log_write_logger_warning(const char *message) {
+  char timestamp[32];
+  _log_format_timestamp(timestamp, sizeof(timestamp));
+
   std::lock_guard<std::mutex> lock(log_output_mutex);
 
-  fprintf(stdout, "[WARN] logger | %s\n", message);
+  fprintf(stdout, "[%s] [WARN] logger | %s\n", timestamp, message);
 
   if (log_output_file) {
-    fprintf(log_output_file, "[WARN] logger | %s\n", message);
+    fprintf(log_output_file, "[%s] [WARN] logger | %s\n", timestamp, message);
   }
 }
 
@@ -174,11 +216,11 @@ inline void _log_push_internal(uint32_t level, const char *file, int line, const
     }
   }
 
-  LogEntry &entry = log_buffer[head % MAX_LOG_ENTRIES];
-  entry.level = level;
-  entry.file = file;
-  entry.line = line;
-  entry.format = fmt;
+  LogEntry &entry = log_buffer[head % MAX_LOG_ENTRIES]{.level = level, .file = file, .line = line, .format = fmt};
+  // entry.level = level;
+  // entry.file = file;
+  // entry.line = line;
+  // entry.format = fmt;
 
   int written = 0;
   if constexpr (sizeof...(Args) == 0) {
@@ -210,32 +252,27 @@ inline const char *INTERN(const char *str) { return _log_intern_string(str); }
 
 #ifndef NDEBUG
 // Log an informational message.
-template <typename... Args>
-inline void LOG_INFO(const char *fmt, Args &&...args) {
+template <typename... Args> inline void LOG_INFO(const char *fmt, Args &&...args) {
   _log_dispatch(LEVEL_INFO, std::source_location::current(), fmt, std::forward<Args>(args)...);
 }
 
 // Log a warning message.
-template <typename... Args>
-inline void LOG_WARN(const char *fmt, Args &&...args) {
+template <typename... Args> inline void LOG_WARN(const char *fmt, Args &&...args) {
   _log_dispatch(LEVEL_WARN, std::source_location::current(), fmt, std::forward<Args>(args)...);
 }
 
 // Log an error message.
-template <typename... Args>
-inline void LOG_ERROR(const char *fmt, Args &&...args) {
+template <typename... Args> inline void LOG_ERROR(const char *fmt, Args &&...args) {
   _log_dispatch(LEVEL_ERROR, std::source_location::current(), fmt, std::forward<Args>(args)...);
 }
 
 // Log a verbose/debug-style message.
-template <typename... Args>
-inline void LOG_VERBOSE(const char *fmt, Args &&...args) {
+template <typename... Args> inline void LOG_VERBOSE(const char *fmt, Args &&...args) {
   _log_dispatch(LEVEL_VERBOSE, std::source_location::current(), fmt, std::forward<Args>(args)...);
 }
 
 // Log an AI/system-specific message.
-template <typename... Args>
-inline void LOG_AI(const char *fmt, Args &&...args) {
+template <typename... Args> inline void LOG_AI(const char *fmt, Args &&...args) {
   _log_dispatch(LEVEL_AI, std::source_location::current(), fmt, std::forward<Args>(args)...);
 }
 #else

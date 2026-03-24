@@ -44,9 +44,9 @@ int main() {
 Typical output looks like this:
 
 ```text
-[INFO] main.cpp:6 | Engine starting
-[WARN] main.cpp:7 | Low memory budget: 256 MB left
-[ERROR] main.cpp:8 | Failed to load asset: enemy.mesh
+[2026-03-24 02:29:20.123] [INFO] Engine starting
+[2026-03-24 02:29:20.124] [WARN] Low memory budget: 256 MB left
+[2026-03-24 02:29:20.125] [ERROR] Failed to load asset: enemy.mesh
 ```
 
 ## Log levels
@@ -59,7 +59,22 @@ The available logging functions are:
 - `LK::LOG_VERBOSE(...)`
 - `LK::LOG_AI(...)`
 
-These functions capture the calling file and line automatically.
+These functions capture the calling file and line automatically, but LoreKeeper
+hides that source location in output by default.
+
+If you want file names and line numbers in emitted log lines, define
+`LOG_FILE_NAME` before including the header:
+
+```cpp
+#define LOG_FILE_NAME
+#include "lore_keeper.h"
+```
+
+With that enabled, output looks like:
+
+```text
+[2026-03-24 02:29:20.123] [INFO] main.cpp:6 | Engine starting
+```
 
 ## Filtering logs
 
